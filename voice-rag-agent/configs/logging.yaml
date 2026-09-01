@@ -1,0 +1,26 @@
+# Structured logging configuration (consumed by src/voice_rag/utils/logging.py).
+# Kept minimal for the foundation phase — expand per-handler config in Phase 1
+# once real STT/LLM/TTS providers emit structured spans.
+
+version: 1
+disable_existing_loggers: false
+
+formatters:
+  default:
+    format: "%(asctime)s %(levelname)-8s %(name)s :: %(message)s"
+
+handlers:
+  console:
+    class: logging.StreamHandler
+    formatter: default
+    stream: ext://sys.stdout
+
+root:
+  level: INFO
+  handlers: [console]
+
+loggers:
+  voice_rag:
+    level: INFO
+    handlers: [console]
+    propagate: false

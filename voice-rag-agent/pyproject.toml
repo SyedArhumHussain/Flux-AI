@@ -1,0 +1,108 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voice-rag-agent"
+version = "0.1.0"
+description = "Production-grade real-time Voice-RAG Agent (LiveKit + Deepgram Nova-3 + LangGraph + Hybrid RAG + Cartesia TTS)"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+license = { text = "Proprietary" }
+authors = [{ name = "FluxAI" }]
+
+# --- Core stack only. Voice/RAG provider SDKs are added in later phases ---
+# --- as optional extras (see below) so the foundation stays light and ---
+# --- fast to install. See CLAUDE.md and ROADMAP.md for phase plan. ---
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "uvicorn[standard]>=0.30,<1.0",
+    "langgraph>=0.2,<0.3",
+    "langchain-core>=0.3,<0.4",
+    "pydantic>=2.7,<3.0",
+    "pydantic-settings>=2.4,<3.0",
+    "python-dotenv>=1.0,<2.0",
+    "structlog>=24.1,<25.0",
+]
+
+[project.optional-dependencies]
+# Phase 9 (voice/, docs/adr/0009-livekit-voice-layer.md): real-time voice
+# transport via the livekit-agents `Agent`/`AgentSession` framework (1.x —
+# the pin was `>=0.11,<1.0` since Phase 0, written before this API existed;
+# corrected here against the actually-installed/tested 1.7.0, the same
+# "measured, not guessed" correction this project applies elsewhere, e.g.
+# ADR 0002's asyncio.gather finding).
+# Phase 10 (docs/adr/0010-deepgram-stt-silero-vad.md): `deepgram-sdk` (the
+# vendor SDK, Phase 0's original guess) removed — it's the wrong package
+# family, confirmed by ADR 0009's SDK inspection: `AgentSession` wires
+# STT/VAD through `livekit-agents`' own *plugin* packages, not a provider's
+# raw client SDK. `livekit-plugins-deepgram`/`livekit-plugins-silero` pinned
+# to `1.5,<2.0` to match the already-installed/tested `livekit-agents`
+# 1.7.0 (same reasoning as that pin).
+# Phase 12 (docs/adr/0012-cartesia-streaming-tts.md): `cartesia` (the
+# vendor SDK, same Phase 0 guess, never actually installed) removed for the
+# same reason `deepgram-sdk` was — `livekit-plugins-cartesia` pinned to
+# `1.5,<2.0`, matching the other two plugin pins.
+voice = [
+    "livekit-agents>=1.5,<2.0",
+    "livekit-plugins-deepgram>=1.5,<2.0",
+    "livekit-plugins-silero>=1.5,<2.0",
+    "livekit-plugins-cartesia>=1.5,<2.0",
+]
+# Phase 1 RAG Foundation: real embedding provider + PDF parsing.
+# Phase 2 Hybrid RAG: BM25 sparse retrieval is hand-rolled, dependency-free
+# (see rag/sparse_retriever.py and docs/adr/0002-hybrid-rrf-retrieval.md),
+# so no sparse-retrieval package is needed here. Qdrant remains the
+# still-pending target for swapping out LocalVectorStore at scale.
+# `openai` bumped >=1.40,<2.0 -> >=2.0,<3.0 (2026-08-25, ADR 0009):
+# `livekit-agents` hard-requires `openai<3,>=2` (its bundled Realtime API
+# plugin), so a `<2.0` pin here would make `pip install -e ".[rag,voice]"`
+# unresolvable. Verified source-compatible: `AsyncOpenAI().chat.completions.create`/
+# `.embeddings.create` (this project's only two call sites,
+# `llm/providers.py`/`rag/embeddings.py`) are unchanged in openai 2.x.
+rag = [
+    "openai>=2.0,<3.0",
+    "pypdf>=4.3,<5.0",
+    "langchain>=0.3,<0.4",
+    "qdrant-client>=1.10,<2.0",
+]
+# Phase 1 streaming LLM generation (llm/streaming.py). `openai` is repeated
+# here (already in `rag`, for embeddings) rather than cross-referenced —
+# a provider-agnostic user only installing `llm` (not `rag`) still gets a
+# working OpenAI chat path. See docs/adr/0005-streaming-llm-generation.md.
+# `openai` bumped >=1.40,<2.0 -> >=2.0,<3.0 -- see the `rag` extra's note
+# above (same reason, same verification).
+llm = [
+    "anthropic>=1.0,<2.0",
+    "openai>=2.0,<3.0",
+]
+dev = [
+    "pytest>=8.2,<9.0",
+    "pytest-asyncio>=0.24,<0.25",
+    "httpx>=0.27,<1.0",
+    "ruff>=0.6,<1.0",
+    "mypy>=1.11,<2.0",
+]
+
+[project.scripts]
+voice-rag = "voice_rag.main:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+ignore_missing_imports = true

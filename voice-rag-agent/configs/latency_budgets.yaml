@@ -1,0 +1,33 @@
+# Latency budget allocation for the critical voice path.
+# Target: Time-To-First-Audio (TTFA) < 500ms end-to-end, p50.
+# Each stage is a hard budget checkpoint — see src/voice_rag/utils/latency.py
+# and CLAUDE.md ("Latency Budgets") for enforcement rules.
+#
+# TTFA = stt_partial_to_final + router + retrieval + llm_ttft + tts_ttfb (+ network/jitter)
+
+budget_ms:
+  stt_final_transcript: 150   # Deepgram Nova-3 streaming partial -> usable final
+  router: 10                   # Fast Router classification (agents/router.py) — deterministic,
+                                # no LLM call; see docs/adr/0006-fast-router.md
+  cache_lookup: 5               # Multi-tier cache (cache/) pre-retrieval check — L2 exact match
+                                 # then L3 semantic match; a hit short-circuits retrieve/generate
+                                 # entirely. See docs/adr/0007-multi-tier-caching.md
+  retrieval: 105                # Hybrid RAG lookup (dense + sparse fusion + reranking) — trimmed
+                                 # from 120 to 110 for `router` (ADR 0006), then 110 to 105 for
+                                 # `cache_lookup` above (ADR 0007); measured retrieval usage is
+                                 # ~35.5ms p50 (docs/adr/0004-wiring-retrieval-into-the-graph.md)
+  llm_ttft: 150                # Time-to-first-token, streamed LangGraph generation
+  tts_ttfb: 80                 # Cartesia time-to-first-audio-byte
+  tool_execution: 200           # Mock tool call (tools/), TOOL route only — NOT part of
+                                 # total_ttfa_target below: TOOL is mutually exclusive with
+                                 # cache_lookup/retrieval/llm_ttft (a turn takes one path, never
+                                 # both), so it doesn't share their budget. Sized from
+                                 # tools/config.py:ToolConfig's worst-case timeout/retry
+                                 # arithmetic (0.18s) plus node overhead margin — see
+                                 # docs/adr/0008-tool-architecture.md
+  network_jitter_reserve: 0    # Reserved headroom; total below must not exceed target
+  total_ttfa_target: 500       # stt + router + retrieval + llm_ttft + tts_ttfb = 500, unchanged
+
+alerting:
+  warn_threshold_pct: 80       # Log a warning once a stage consumes 80% of its budget
+  breach_action: "log_and_continue"  # log_and_continue | degrade_to_cache | abort_turn
